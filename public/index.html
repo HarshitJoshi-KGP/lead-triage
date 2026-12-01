@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lead Triage</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#ddd;--card:#f7f7f8}
+@media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#eee;--mut:#999;--bd:#333;--card:#202024}}
+body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:1100px;margin:0 auto;padding:16px}
+section{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px;margin:12px 0}
+textarea,input,select{width:100%;box-sizing:border-box;padding:6px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:4px;font:inherit}
+button{padding:6px 12px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);color:var(--fg);cursor:pointer}
+button.p{background:#2563eb;color:#fff;border-color:#2563eb}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:0 0 auto}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}tr.l{cursor:pointer}
+.b{padding:2px 6px;border-radius:10px;font-size:12px;background:var(--bd)}.mut{color:var(--mut)}
+dialog{max-width:760px;width:94%;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--card);padding:8px;border-radius:4px;max-height:200px;overflow:auto}
+.tabs button.on{background:var(--fg);color:var(--bg)}.g{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+</style></head><body>
+<h1>Lead Intake &amp; Triage</h1>
+<section><b>Single lead</b>
+<div class="row" style="margin:6px 0"><span class="mut">Presets:</span><button data-p="0">Messy legit</button><button data-p="1">Incomplete</button><button data-p="2">Spam</button></div>
+<textarea id="raw" rows="4" placeholder="Paste unstructured lead text…"></textarea>
+<div class="row" style="margin-top:6px"><select id="src" style="width:auto"><option>email</option><option>form</option><option>dm</option><option>transcript</option></select><button class="p" id="go">Submit</button><span id="msg" class="mut"></span></div></section>
+<section><b>Bulk CSV</b> <span class="mut">(columns: source, raw_text, optional external_id)</span>
+<div class="row" style="margin-top:6px"><input type="file" id="csv" accept=".csv" style="width:auto"><button id="up">Upload</button><span id="prog" class="mut"></span></div><div id="rows" class="mut"></div></section>
+<section><b>Outbound webhook</b><div class="row" style="margin-top:6px"><input id="wh" placeholder="https://webhook.site/…" style="width:420px"><button id="sv">Save</button><span id="whm" class="mut"></span></div></section>
+<section><div class="row tabs" id="tabs"></div><div class="row" style="margin:8px 0"><button id="exp">Export CSV (current view)</button><button id="ref">Refresh</button></div>
+<table><thead><tr><th>Status</th><th>Contact</th><th>Company</th><th>Intent</th><th>Conf.</th><th>Created</th></tr></thead><tbody id="tb"></tbody></table></section>
+<dialog id="dlg"></dialog>
+<script>
+const P=[{s:'email',t:"fwd: hi!! got your contact from a friend. we run a 40-person logistics startup called FreightPulse (freightpulse.com) and our ops team is drowning in manual whatsapp orders. can we hop on a call this week? need to fix this before Q1. - Neha, neha@freightpulse.com"},
+{s:'form',t:"hey do u guys build custom ai agents? we might need one for our clinic soon, let me know pricing. reach me at doc.rahul99@gmail.com"},
+{s:'form',t:"BUY CHEAP FOLLOWERS NOW CLICK HERE!!!"}];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api=async(p,o={})=>{const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
+const jpost=(p,b,m='POST')=>api(p,{method:m,headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});
+let filter='';
+const TABS=[['','All'],['AUTO_QUALIFIED','Auto-Qualified'],['NEEDS_REVIEW','Needs Review'],['APPROVED','Approved'],['REJECTED','Rejected']];
+function tabs(){$('tabs').innerHTML=TABS.map(([v,l])=>`<button data-f="${v}" class="${v===filter?'on':''}">${l}</button>`).join('')}
+$('tabs').onclick=e=>{if(e.target.dataset.f!==undefined){filter=e.target.dataset.f;load()}};
+async function load(){tabs();const ls=await api('/api/leads'+(filter?'?status='+filter:''));
+$('tb').innerHTML=ls.map(l=>`<tr class="l" data-id="${l.lead_id}"><td><span class="b">${l.status}</span></td><td>${esc(l.extracted?.contact_name||l.extracted?.email||'—')}</td><td>${esc(l.extracted?.company_name||'—')}</td><td>${l.extracted?.intent}</td><td>${l.extracted?.confidence_score}</td><td class="mut">${new Date(l.created_at).toLocaleString()}</td></tr>`).join('')||'<tr><td colspan=6 class="mut">No leads</td></tr>'}
+$('tb').onclick=e=>{const tr=e.target.closest('tr.l');if(tr)open(tr.dataset.id)};
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const p=P[b.dataset.p];$('raw').value=p.t;$('src').value=p.s});
+$('go').onclick=async()=>{$('go').disabled=true;$('msg').textContent='Processing…';
+try{const r=await jpost('/api/ingest',{source:$('src').value,raw_text:$('raw').value});$('msg').textContent=`${r.status} — ${r.routing_reason}`;load()}catch(e){$('msg').textContent='Error: '+e.message}$('go').disabled=false};
+$('up').onclick=async()=>{const f=$('csv').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);
+try{const {job_id}=await api('/api/ingest/csv',{method:'POST',body:fd});
+const t=setInterval(async()=>{const j=await api('/api/jobs/'+job_id);$('prog').textContent=`${j.done}/${j.total} processed`;
+$('rows').innerHTML=j.rows.map(r=>`Row ${r.row}: ${r.state==='done'?esc(r.status)+(r.duplicate?' (duplicate)':''):r.state==='error'?'<b>ERROR</b> '+esc(r.error):r.state}`).join('<br>');
+if(j.done>=j.total){clearInterval(t);load()}},1500)}catch(e){$('prog').textContent='Error: '+e.message}};
+$('sv').onclick=async()=>{try{await jpost('/api/settings',{webhook_url:$('wh').value},'PUT');$('whm').textContent='Saved'}catch(e){$('whm').textContent=e.message}};
+$('exp').onclick=()=>location.href='/api/export'+(filter?'?status='+filter:'');$('ref').onclick=load;
+async function open(id){const l=await api('/api/leads/'+id),x=l.extracted,rv=l.status==='NEEDS_REVIEW',w=l.webhook;
+const F=['contact_name','email','company_name','company_domain','budget','summary'];
+$('dlg').innerHTML=`<div class="row"><b>${l.status}</b><span class="mut">${esc(l.routing_reason)}</span><button style="margin-left:auto" id="x">Close</button></div>
+<h4>Raw input (${esc(l.source)})</h4><pre>${esc(l.raw_text)}</pre>
+<h4>Extracted</h4><div class="g">${F.map(k=>`<label>${k}<input data-k="${k}" value="${esc(x[k])}" ${rv?'':'disabled'}></label>`).join('')}</div>
+<p class="mut">intent ${x.intent} · urgency ${x.urgency} · confidence ${x.confidence_score} · missing: ${esc(x.missing_fields.join(', ')||'none')}</p>
+${rv?'<div class="row"><button id="sa">Save edits</button><button class="p" id="ap">Approve</button><button id="rj">Reject</button></div>':''}
+<h4>Enrichment</h4><pre>${esc(JSON.stringify(l.enrichment,null,2))}</pre>
+<h4>Outbound webhook</h4><p>${w?`${w.delivered?'Delivered':'Not delivered'} · attempts ${w.attempts} · status ${w.last_status??'—'} ${esc(w.last_error||'')}`:'Not sent'}</p>
+${['AUTO_QUALIFIED','APPROVED'].includes(l.status)?'<button id="rt">Retry webhook</button>':''}
+<h4>Execution trace</h4><pre>${l.trace.map(t=>esc(t.t)+'  ['+esc(t.step)+']  '+esc(t.detail)).join('\n')}</pre>`;
+$('dlg').showModal();$('x').onclick=()=>$('dlg').close();
+const act=(sel,fn)=>{const b=$(sel);if(b)b.onclick=async()=>{try{await fn();$('dlg').close();load()}catch(e){alert(e.message)}}};
+act('sa',()=>{const b={};$('dlg').querySelectorAll('[data-k]').forEach(i=>b[i.dataset.k]=i.value||null);if(!b.summary)b.summary='';return jpost('/api/leads/'+id,b,'PATCH')});
+act('ap',async()=>{const b={};$('dlg').querySelectorAll('[data-k]').forEach(i=>b[i.dataset.k]=i.value||null);if(!b.summary)b.summary='';await jpost('/api/leads/'+id,b,'PATCH');await jpost(`/api/leads/${id}/approve`)});
+act('rj',()=>jpost(`/api/leads/${id}/reject`));act('rt',()=>jpost(`/api/leads/${id}/retry-webhook`))}
+api('/api/settings').then(s=>$('wh').value=s.webhook_url||'');load();
+</script></body></html>
