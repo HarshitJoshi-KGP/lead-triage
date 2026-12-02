@@ -42,7 +42,7 @@ $('tb').onclick=e=>{const tr=e.target.closest('tr.l');if(tr)open(tr.dataset.id)}
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const p=P[b.dataset.p];$('raw').value=p.t;$('src').value=p.s});
 $('go').onclick=async()=>{$('go').disabled=true;$('msg').textContent='Processing…';
 try{const r=await jpost('/api/ingest',{source:$('src').value,raw_text:$('raw').value});$('msg').textContent=`${r.status} — ${r.routing_reason}`;load()}catch(e){$('msg').textContent='Error: '+e.message}$('go').disabled=false};
-$('up').onclick=async()=>{const f=$('csv').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);
+$('up').onclick=async()=>{const f=$('csv').files[0];if(!f)return;$('rows').innerHTML='';$('prog').textContent='';const fd=new FormData();fd.append('file',f);
 try{const {job_id}=await api('/api/ingest/csv',{method:'POST',body:fd});
 const t=setInterval(async()=>{const j=await api('/api/jobs/'+job_id);$('prog').textContent=`${j.done}/${j.total} processed`;
 $('rows').innerHTML=j.rows.map(r=>`Row ${r.row}: ${r.state==='done'?esc(r.status)+(r.duplicate?' (duplicate)':''):r.state==='error'?'<b>ERROR</b> '+esc(r.error):r.state}`).join('<br>');
