@@ -10,7 +10,7 @@ import net from 'node:net';
 
 const { DATABASE_URL, LLM_API_KEY, PORT = 3000 } = process.env;
 const LLM_BASE_URL = process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1';
-const LLM_MODEL = process.env.LLM_MODEL || 'llama-3.3-70b-versatile';
+const LLM_MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
 const LLM_MIN_INTERVAL_MS = Number(process.env.LLM_MIN_INTERVAL_MS || 2200);
 const SOURCES = ['email', 'form', 'dm', 'transcript'];
 const MAX_TEXT = 10000, MAX_ROWS = 100;
