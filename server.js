@@ -142,6 +142,7 @@ async function enrich(x) {
       try {
         const r = await safeFetch(`${proto}://${site}`, { headers: { 'user-agent': 'LeadTriageBot/1.0' } });
         e.website_status_code = r.status; e.website_live = r.status < 400;
+        if (!e.website_live) e.enrichment_errors.push(`${proto}://${site} returned HTTP ${r.status}`);
         const m = (await readHead(r)).match(/<title[^>]*>([\s\S]*?)<\/title>/i);
         const dec = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)).replace(/&amp;/g, '&');
         e.website_title = m ? dec(m[1].replace(/\s+/g, ' ').trim()).slice(0, 200) : null;
