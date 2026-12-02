@@ -1,17 +1,50 @@
 # Messy Lead Intake & Triage Pipeline
 
-Live app: `https://YOUR-APP.onrender.com` (no login). Stack: Node 20 + Express, Postgres (Neon), Groq LLM (OpenAI-compatible), vanilla JS UI.
+Live app (no login): https://lead-triage-eb7d3.containers.snapdeploy.app
+
+The app runs on a free host that sleeps after 15 minutes idle, so the first request after a quiet spell can take about a minute.
+
+Stack: Node.js + Express, Neon Postgres, Groq (`openai/gpt-oss-20b` via an OpenAI-compatible API), vanilla JS dashboard, Docker on SnapDeploy.
 
 ## Try the webhook
+
+Bash / macOS / Linux / Git Bash:
+
 ```bash
-curl -X POST https://YOUR-APP.onrender.com/api/ingest \
+curl -X POST https://lead-triage-eb7d3.containers.snapdeploy.app/api/ingest \
   -H "content-type: application/json" \
-  -d '{"source":"email","raw_text":"Hi, I am Rohan from Acme Logistics (rohan@acmelogistics.io). Want to automate invoice processing ASAP. Budget ~$8k, live next month."}'
+  -d '{"source":"email","raw_text":"Hi team, I am Rohan from Acme Logistics (rohan@acmelogistics.io). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."}'
 ```
-Missing/empty/non-string `raw_text` returns `400 {"error": "..."}`. A duplicate returns `200` with the original lead; a new lead returns `201`.
 
-## Other endpoints
-`POST /api/ingest/csv` (multipart `file`) -> `{job_id}`, poll `GET /api/jobs/:id` · `GET /api/leads?status=` · `PATCH /api/leads/:id` · `POST /api/leads/:id/{approve,reject,retry-webhook}` · `GET|PUT /api/settings` · `GET /api/export?status=`
+Windows PowerShell:
 
-## Run / deploy
-`cp .env.example .env`, fill values, `npm install && npm start`. On Render: Web Service, build `npm install`, start `npm start`, set the env vars from `.env.example`. Note Render free instances sleep after idle; open the URL once before evaluation.
+```powershell
+$body = '{"source":"email","raw_text":"Hi team, I am Rohan from Acme Logistics (rohan@acmelogistics.io). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."}'
+Invoke-RestMethod -Method Post -Uri "https://lead-triage-eb7d3.containers.snapdeploy.app/api/ingest" -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 5
+```
+
+Responses: `201` for a new lead, `200` with `"duplicate": true` for a repeat, `400` with `{"error": "..."}` if `raw_text` is missing, empty, or not a string.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/ingest` | Ingest one lead (`source`, `raw_text`, optional `external_id`) |
+| `POST /api/ingest/csv` | Multipart upload (`file`), returns `job_id` |
+| `GET /api/jobs/:id` | Per-row progress of a CSV job |
+| `GET /api/leads?status=` | List leads, optionally filtered |
+| `GET /api/leads/:id` | One lead with its full trace |
+| `PATCH /api/leads/:id` | Edit extracted fields (NEEDS_REVIEW only) |
+| `POST /api/leads/:id/approve` / `reject` / `retry-webhook` | Review actions |
+| `GET` / `PUT /api/settings` | Outbound webhook URL |
+| `GET /api/export?status=` | CSV export of the current view |
+
+## Run locally
+
+```bash
+cp .env.example .env     # fill in DATABASE_URL and LLM_API_KEY
+npm install
+node --env-file=.env server.js
+```
+
+Requires Node 20.6 or newer. See `DECISIONS.md` for design choices.
