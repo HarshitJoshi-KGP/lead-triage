@@ -327,7 +327,7 @@ app.put('/api/settings', wrap(async (req, res) => {
   res.json({ webhook_url: v || null });
 }));
 
-const cell = v => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+const cell = v => { let s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 app.get('/api/export', wrap(async (req, res) => {
   const cols = ['lead_id', 'status', 'source', 'external_id', 'created_at', 'contact_name', 'email', 'company_name', 'company_domain', 'intent', 'urgency', 'budget', 'confidence_score', 'summary', 'routing_reason', 'website_live', 'is_free_email'];
   const lines = (await listQ(req.query.status)).map(view).map(l => cols.map(c => cell({ ...l, ...l.extracted, ...l.enrichment }[c])).join(','));
