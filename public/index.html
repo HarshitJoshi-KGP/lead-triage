@@ -12,27 +12,32 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px so
 dialog{max-width:760px;width:94%;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px}
 pre{white-space:pre-wrap;word-break:break-word;background:var(--card);padding:8px;border-radius:4px;max-height:200px;overflow:auto}
 .tabs button.on{background:var(--fg);color:var(--bg)}.g{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-</style></head><body>
-<h1>Lead Intake &amp; Triage</h1>
+.hide{display:none!important}</style></head><body>
+<div class="row"><h1 style="margin-right:auto">Lead Intake &amp; Triage</h1><button id="lo" class="admin hide">Sign out</button><button id="li" class="guest hide">Admin sign in</button></div>
+<p class="mut guest hide">Submit a message to see how it is sorted. The lead list and settings are for the owner. Please do not enter real personal details.</p>
 <section><b>Single lead</b>
 <div class="row" style="margin:6px 0"><span class="mut">Presets:</span><button data-p="0">Messy legit</button><button data-p="1">Incomplete</button><button data-p="2">Spam</button></div>
 <textarea id="raw" rows="4" placeholder="Paste unstructured lead text…"></textarea>
-<div class="row" style="margin-top:6px"><select id="src" style="width:auto"><option>email</option><option>form</option><option>dm</option><option>transcript</option></select><button class="p" id="go">Submit</button><span id="msg" class="mut"></span></div></section>
+<div class="row" style="margin-top:6px"><select id="src" style="width:auto"><option>email</option><option>form</option><option>dm</option><option>transcript</option></select><button class="p" id="go">Submit</button><span id="msg" class="mut"></span></div><div id="res"></div></section>
+<div class="admin hide">
 <section><b>Bulk CSV</b> <span class="mut">(columns: source, raw_text, optional external_id)</span>
 <div class="row" style="margin-top:6px"><input type="file" id="csv" accept=".csv" style="width:auto"><button id="up">Upload</button><span id="prog" class="mut"></span></div><div id="rows" class="mut"></div></section>
 <section><b>Outbound webhook</b><div class="row" style="margin-top:6px"><input id="wh" placeholder="https://webhook.site/…" style="width:420px"><button id="sv">Save</button><span id="whm" class="mut"></span></div></section>
 <section><div class="row tabs" id="tabs"></div><div class="row" style="margin:8px 0"><button id="exp">Export CSV (current view)</button><button id="ref">Refresh</button></div>
 <table><thead><tr><th>Status</th><th>Contact</th><th>Company</th><th>Intent</th><th>Conf.</th><th>Created</th></tr></thead><tbody id="tb"></tbody></table></section>
+</div>
 <dialog id="dlg"></dialog>
+<dialog id="ld" style="max-width:360px"><form id="lf"><label>Admin password<input type="password" id="pw" autocomplete="current-password" required></label>
+<div class="row" style="margin-top:8px"><button class="p">Sign in</button><button type="button" id="lc">Cancel</button><span id="lm" class="mut"></span></div></form></dialog>
 <script>
 const P=[{s:'email',t:"fwd: hi!! got your contact from a friend. we run a 40-person logistics startup called FreightPulse (freightpulse.com) and our ops team is drowning in manual whatsapp orders. can we hop on a call this week? need to fix this before Q1. - Neha, neha@freightpulse.com"},
 {s:'form',t:"hey do u guys build custom ai agents? we might need one for our clinic soon, let me know pricing. reach me at doc.rahul99@gmail.com"},
 {s:'form',t:"BUY CHEAP FOLLOWERS NOW CLICK HERE!!!"}];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api=async(p,o={})=>{const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
+const api=async(p,o={})=>{const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(r.status===401&&admin)show(false);if(!r.ok)throw new Error(j.error||r.status);return j};
 const jpost=(p,b,m='POST')=>api(p,{method:m,headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});
-let filter='';
+let filter='',admin=false;
 const TABS=[['','All'],['AUTO_QUALIFIED','Auto-Qualified'],['NEEDS_REVIEW','Needs Review'],['APPROVED','Approved'],['REJECTED','Rejected']];
 function tabs(){$('tabs').innerHTML=TABS.map(([v,l])=>`<button data-f="${v}" class="${v===filter?'on':''}">${l}</button>`).join('')}
 $('tabs').onclick=e=>{if(e.target.dataset.f!==undefined){filter=e.target.dataset.f;load()}};
@@ -41,7 +46,7 @@ $('tb').innerHTML=ls.map(l=>`<tr class="l" data-id="${l.lead_id}"><td><span clas
 $('tb').onclick=e=>{const tr=e.target.closest('tr.l');if(tr)open(tr.dataset.id)};
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const p=P[b.dataset.p];$('raw').value=p.t;$('src').value=p.s});
 $('go').onclick=async()=>{$('go').disabled=true;$('msg').textContent='Processing…';
-try{const r=await jpost('/api/ingest',{source:$('src').value,raw_text:$('raw').value});$('msg').textContent=`${r.status} — ${r.routing_reason}`;load()}catch(e){$('msg').textContent='Error: '+e.message}$('go').disabled=false};
+try{const r=await jpost('/api/ingest',{source:$('src').value,raw_text:$('raw').value});$('msg').textContent='';result(r);if(admin)load()}catch(e){$('msg').textContent='Error: '+e.message}$('go').disabled=false};
 $('up').onclick=async()=>{const f=$('csv').files[0];if(!f)return;$('rows').innerHTML='';$('prog').textContent='';const fd=new FormData();fd.append('file',f);
 try{const {job_id}=await api('/api/ingest/csv',{method:'POST',body:fd});
 const t=setInterval(async()=>{const j=await api('/api/jobs/'+job_id);$('prog').textContent=`${j.done}/${j.total} processed`;
@@ -65,5 +70,13 @@ const act=(sel,fn)=>{const b=$(sel);if(b)b.onclick=async()=>{try{await fn();$('d
 act('sa',()=>{const b={};$('dlg').querySelectorAll('[data-k]').forEach(i=>b[i.dataset.k]=i.value||null);if(!b.summary)b.summary='';return jpost('/api/leads/'+id,b,'PATCH')});
 act('ap',async()=>{const b={};$('dlg').querySelectorAll('[data-k]').forEach(i=>b[i.dataset.k]=i.value||null);if(!b.summary)b.summary='';await jpost('/api/leads/'+id,b,'PATCH');await jpost(`/api/leads/${id}/approve`)});
 act('rj',()=>jpost(`/api/leads/${id}/reject`));act('rt',()=>jpost(`/api/leads/${id}/retry-webhook`))}
-api('/api/settings').then(s=>$('wh').value=s.webhook_url||'');load();
+function result(r){const x=r.extracted||{},e=r.enrichment||{},row=(k,v)=>`<tr><td class="mut">${k}</td><td>${esc(v??'—')}</td></tr>`;
+$('res').innerHTML=`<p><span class="b">${esc(r.status)}</span> ${esc(r.routing_reason)}${r.duplicate?' <span class="mut">(sent before, so not added again)</span>':''}</p>
+<table>${row('Contact',x.contact_name)}${row('Email',x.email)}${row('Company',x.company_name)}${row('Intent',x.intent)}${row('Urgency',x.urgency)}${row('Budget',x.budget)}${row('Confidence',x.confidence_score)}${row('Summary',x.summary)}${row('Email domain valid',e.domain_valid?'yes':'no')}${row('Website live',e.website_live?'yes':'no')}</table>`}
+function show(on){admin=on;document.querySelectorAll('.admin').forEach(n=>n.classList.toggle('hide',!on));document.querySelectorAll('.guest').forEach(n=>n.classList.toggle('hide',on));
+if(on){api('/api/settings').then(s=>$('wh').value=s.webhook_url||'');load()}else{$('tb').innerHTML='';$('wh').value='';$('rows').innerHTML='';if($('dlg').open)$('dlg').close();$('dlg').innerHTML=''}}
+$('li').onclick=()=>{$('lm').textContent='';$('ld').showModal()};$('lc').onclick=()=>$('ld').close();
+$('lf').onsubmit=async ev=>{ev.preventDefault();try{await jpost('/api/login',{password:$('pw').value});$('pw').value='';$('ld').close();show(true)}catch(e){$('lm').textContent=e.message}};
+$('lo').onclick=async()=>{await jpost('/api/logout');show(false)};
+api('/api/me').then(m=>show(m.admin),()=>show(false));
 </script></body></html>

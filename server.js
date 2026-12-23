@@ -5,6 +5,7 @@ import multer from 'multer';
 import pLimit from 'p-limit';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
+import { createAuth } from './auth.js';
 import { ExtractSchema, FREE, cell, hashOf, isPrivate, normalize, route } from './lib.js';
 
 const { DATABASE_URL, LLM_API_KEY, PORT = 3000 } = process.env;
@@ -163,6 +164,9 @@ async function processLead({ source, raw_text, external_id = null }) {
 
 /* ---------- HTTP ---------- */
 const app = express();
+const auth = createAuth(process.env.ADMIN_PASSWORD);
+if (!auth.enabled) console.warn('ADMIN_PASSWORD is missing or under 12 characters: leads, exports and settings stay closed.');
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '100kb' }));
 const hits = new Map();
@@ -181,13 +185,22 @@ const validate = b => {
   return null;
 };
 
+app.post('/api/login', auth.login);
+app.post('/api/logout', auth.logout);
+app.get('/api/me', auth.me);
+
+// Public: submit one lead and see how it is sorted
 app.post('/api/ingest', limiter, wrap(async (req, res) => {
   const err = validate(req.body);
   if (err) return res.status(400).json({ error: err });
   const out = await processLead({ source: req.body.source || 'form', raw_text: req.body.raw_text.trim(), external_id: req.body.external_id });
   const { raw_text, trace, webhook, ...resp } = out;
+  if (out.duplicate && !auth.isAdmin(req)) delete resp.external_id; // may belong to someone else's submission
   res.status(out.duplicate ? 200 : 201).json(resp);
 }));
+
+// Everything below needs the admin password
+app.use('/api', auth.requireAdmin);
 
 const jobs = new Map();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1_000_000 } });
