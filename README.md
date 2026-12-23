@@ -1,5 +1,7 @@
 # Lead Intake and Triage
 
+[![tests](https://github.com/HarshitJoshi-KGP/lead-triage/actions/workflows/tests.yml/badge.svg)](https://github.com/HarshitJoshi-KGP/lead-triage/actions/workflows/tests.yml)
+
 **[Live app](https://lead-triage-eb7d3.containers.snapdeploy.app)** (no login; the first visit after a quiet spell can take a minute)
 
 Turns messy inbound messages into clean, checked sales leads. An LLM extracts the details, live lookups
@@ -14,7 +16,7 @@ form, webhook or CSV → remove duplicates → LLM extracts fields → check ema
                      → fixed rules → AUTO_QUALIFIED / NEEDS_REVIEW / REJECTED → your webhook
 ```
 
-* **The LLM never decides.** It only extracts fields. `route()` in `server.js` sets the status.
+* **The LLM never decides.** It only extracts fields. `route()` in `lib.js` sets the status.
 * **No lead is lost.** If the LLM fails three times, a simple text match saves what it can and the lead
   goes to a person.
 * **Every step is recorded.** Each lead keeps a trace of the lookups and the reason for its status.
@@ -75,9 +77,18 @@ node --env-file=.env server.js
 To forward leads, paste any webhook URL (Slack, Discord, webhook.site) into the dashboard. Failed
 deliveries are logged on the lead and can be retried.
 
+## Test
+
+```bash
+npm test        # no database, network or key needed
+```
+
+Covers the routing rules, the private-address guard, repair of LLM output, duplicate detection and CSV safety.
+
 ## Limitations
 
-* No automated tests yet, including for the routing rules.
-* Anyone with the link can use the live app, so do not submit real customer data.
+* **No login.** Anyone with the link can read every lead and change where qualified leads are sent. Do not
+  submit real customer data to the live app, and add a login before real use.
+* The tests cover the rules, not the HTTP endpoints or the database.
 * CSV jobs are kept in memory, so a restart loses the progress of a running upload.
 * Reworded duplicates are not caught.
