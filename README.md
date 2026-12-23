@@ -1,14 +1,30 @@
-# Messy Lead Intake & Triage Pipeline
+# Lead Intake and Triage
 
-Live app (no login): https://lead-triage-eb7d3.containers.snapdeploy.app
+**[Live app](https://lead-triage-eb7d3.containers.snapdeploy.app)** (no login; the first visit after a quiet spell can take a minute)
 
-The app runs on a free host that sleeps after 15 minutes idle, so the first request after a quiet spell can take about a minute.
+Turns messy inbound messages into clean, checked sales leads. An LLM extracts the details, live lookups
+verify the company, and fixed rules decide what happens next.
 
-Stack: Node.js + Express, Neon Postgres, Groq (`openai/gpt-oss-20b` via an OpenAI-compatible API), vanilla JS dashboard, Docker on SnapDeploy.
+**Node.js · Express · PostgreSQL · Groq · Docker**
 
-## Try the webhook
+## How it works
 
-Bash / macOS / Linux / Git Bash:
+```
+form, webhook or CSV → remove duplicates → LLM extracts fields → check email domain and website
+                     → fixed rules → AUTO_QUALIFIED / NEEDS_REVIEW / REJECTED → your webhook
+```
+
+* **The LLM never decides.** It only extracts fields. `route()` in `server.js` sets the status.
+* **No lead is lost.** If the LLM fails three times, a simple text match saves what it can and the lead
+  goes to a person.
+* **Every step is recorded.** Each lead keeps a trace of the lookups and the reason for its status.
+* **Safe lookups.** Website checks and webhooks refuse private addresses, including after redirects.
+
+A lead is qualified automatically when it is a sales or partnership request with confidence of at least
+0.75, has an email, and has a valid business email domain or a live website. The reasoning behind this and
+other choices is in [DECISIONS.md](DECISIONS.md).
+
+## Try it
 
 ```bash
 curl -X POST https://lead-triage-eb7d3.containers.snapdeploy.app/api/ingest \
@@ -16,36 +32,39 @@ curl -X POST https://lead-triage-eb7d3.containers.snapdeploy.app/api/ingest \
   -d '{"source":"email","raw_text":"Hi team, I am Rohan from Acme Logistics (rohan@acmelogistics.io). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."}'
 ```
 
-Windows PowerShell:
+This one goes to `NEEDS_REVIEW`, because `acmelogistics.io` does not exist. A lead with a real domain is
+qualified.
+
+<details>
+<summary>Windows PowerShell</summary>
 
 ```powershell
 $body = '{"source":"email","raw_text":"Hi team, I am Rohan from Acme Logistics (rohan@acmelogistics.io). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."}'
 Invoke-RestMethod -Method Post -Uri "https://lead-triage-eb7d3.containers.snapdeploy.app/api/ingest" -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 5
 ```
 
-Note: `acmelogistics.io` does not resolve in DNS, so this example is routed to `NEEDS_REVIEW`, with the failed lookups listed in `enrichment_errors`. A lead with a real, reachable domain (for example the FreightPulse sample, `freightpulse.com`) is routed to `AUTO_QUALIFIED`.
-
-Responses: `201` for a new lead, `200` with `"duplicate": true` for a repeat, `400` with `{"error": "..."}` if `raw_text` is missing, empty, or not a string.
+</details>
 
 ## API
 
-| Endpoint | Purpose |
+| Endpoint | What it does |
 |---|---|
-| `POST /api/ingest` | Ingest one lead (`source`, `raw_text`, optional `external_id`) |
-| `POST /api/ingest/csv` | Multipart upload (`file`), returns `job_id` |
-| `GET /api/jobs/:id` | Per-row progress of a CSV job |
-| `GET /api/leads?status=` | List leads, optionally filtered |
+| `POST /api/ingest` | Add one lead (`source`, `raw_text`, optional `external_id`) |
+| `POST /api/ingest/csv` | Upload a CSV (`file`); returns a `job_id` |
+| `GET /api/jobs/:id` | Progress of a CSV job, row by row |
+| `GET /api/leads?status=` | List leads |
 | `GET /api/leads/:id` | One lead with its full trace |
-| `PATCH /api/leads/:id` | Edit extracted fields (NEEDS_REVIEW only) |
-| `POST /api/leads/:id/approve` / `reject` / `retry-webhook` | Review actions |
-| `GET` / `PUT /api/settings` | Outbound webhook URL |
-| `GET /api/export?status=` | CSV export of the current view |
+| `PATCH /api/leads/:id` | Correct fields while it needs review |
+| `POST /api/leads/:id/approve`, `/reject`, `/retry-webhook` | Review actions |
+| `GET`, `PUT /api/settings` | Where qualified leads are sent |
+| `GET /api/export?status=` | Download as CSV |
 
-## Outbound webhook
+`/api/ingest` returns `201` for a new lead, `200` with `"duplicate": true` for a repeat, and `400` if
+`raw_text` is missing or empty.
 
-Set any destination URL (webhook.site, Discord, Slack) in the **Outbound webhook** box on the dashboard. AUTO_QUALIFIED and approved leads are POSTed there, failed deliveries are logged on the lead, and each lead has a **Retry webhook** button. The URL currently saved in the live app is a free webhook.site inbox that expires around 8 December 2026; after that, deliveries are logged as failed (the lead is still saved) until a new URL is set.
+## Run
 
-## Run locally
+Needs Node 20.6 or newer, a PostgreSQL database and a Groq key.
 
 ```bash
 cp .env.example .env     # fill in DATABASE_URL and LLM_API_KEY
@@ -53,4 +72,12 @@ npm install
 node --env-file=.env server.js
 ```
 
-Requires Node 20.6 or newer. See `DECISIONS.md` for design choices.
+To forward leads, paste any webhook URL (Slack, Discord, webhook.site) into the dashboard. Failed
+deliveries are logged on the lead and can be retried.
+
+## Limitations
+
+* No automated tests yet, including for the routing rules.
+* Anyone with the link can use the live app, so do not submit real customer data.
+* CSV jobs are kept in memory, so a restart loses the progress of a running upload.
+* Reworded duplicates are not caught.
